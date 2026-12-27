@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portfolio Admin | Direct Vercel Update</title>
+  <style>
+    :root { --bg: #070d19; --card: #0f172a; --border: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #10b981; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 2rem 1rem; background: var(--bg); color: var(--text); }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem; margin-bottom: 1.25rem; }
+    h1 { margin: 0 0 0.4rem; font-size: 1.5rem; }
+    p { margin: 0 0 1rem; color: var(--muted); font-size: 0.92rem; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 0.75rem 0 0.3rem; }
+    input, textarea {
+      width: 100%; padding: 0.7rem 0.9rem; border-radius: 10px; border: 1px solid var(--border);
+      background: #020617; color: var(--text); font-size: 0.92rem;
+    }
+    textarea { min-height: 85px; resize: vertical; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .btn {
+      margin-top: 1rem; padding: 0.75rem 1.2rem; border-radius: 10px; border: none;
+      background: var(--accent); color: #020617; font-weight: 700; cursor: pointer; font-size: 0.92rem;
+    }
+    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text); margin-left: 0.5rem; }
+    .status { margin-top: 0.9rem; font-size: 0.88rem; color: var(--ok); min-height: 1.2em; }
+    .item { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.85rem 0; border-bottom: 1px solid var(--border); }
+    .item:last-child { border-bottom: none; }
+    .del { background: #7f1d1d; color: #fff; border: none; padding: 0.4rem 0.75rem; border-radius: 8px; cursor: pointer; font-size: 0.8rem; }
+    @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Portfolio Admin Panel</h1>
+      <p>এখানে নতুন প্রজেক্ট লিখে <strong>Publish to GitHub & Vercel</strong> চাপলে সরাসরি লাইভ সাইট আপডেট হবে।</p>
+      <label for="token">GitHub Token (শুধু আপনার ব্রাউজারে সেভ থাকে)</label>
+      <input id="token" type="password" placeholder="github_pat_..." />
+      <button class="btn btn-ghost" id="saveTokenBtn" style="margin-left:0;">Save Token</button>
+      <button class="btn btn-ghost" id="loadBtn">Load Current Projects</button>
+      <div class="status" id="status"></div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 0.5rem;font-size:1.15rem;">Add New Project</h2>
+      <div class="grid">
+        <div>
+          <label for="title">Project Title</label>
+          <input id="title" placeholder="e.g. TurfBook BD" />
+        </div>
+        <div>
+          <label for="badge">Tech Badge</label>
+          <input id="badge" placeholder="e.g. Next.js + Express" />
+        </div>
+      </div>
+      <div class="grid">
+        <div>
+          <label for="liveUrl">Live URL (optional)</label>
+          <input id="liveUrl" placeholder="https://..." />
+        </div>
+        <div>
+          <label for="repoUrl">GitHub Repo URL</label>
+          <input id="repoUrl" placeholder="https://github.com/..." />
+        </div>
+      </div>
+      <label for="description">Description</label>
+      <textarea id="description" placeholder="Short project description..."></textarea>
+      <button class="btn" id="publishBtn">Publish to GitHub & Vercel</button>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 0.5rem;font-size:1.15rem;">Current Live Projects</h2>
+      <div id="list"><p>Load বাটনে ক্লিক করে বর্তমান প্রজেক্টগুলো দেখুন।</p></div>
+    </div>
+  </div>
+
+  <script>
+    const OWNER = "rashad110727-1";
+    const REPO = "potfolio";
+    const FILE_PATH = "projects.json";
+    const BRANCH = "main";
+    const TOKEN_KEY = "hk_gh_pat_v1";
+
+    const $ = (id) => document.getElementById(id);
+    let currentSha = null;
+    let projects = [];
+
+    $("token").value = localStorage.getItem(TOKEN_KEY) || "";
+    $("saveTokenBtn").onclick = () => {
+      localStorage.setItem(TOKEN_KEY, $("token").value.trim());
+      setStatus("Token saved in this browser.");
+    };
+
+    function setStatus(msg, isError = false) {
+      $("status").style.color = isError ? "#f87171" : "#10b981";
+      $("status").textContent = msg;
+    }
+
+    function utf8ToBase64(str) {
+      return btoa(unescape(encodeURIComponent(str)));
+    }
+    function base64ToUtf8(b64) {
+      return decodeURIComponent(escape(atob(b64.replace(/\n/g, ""))));
+    }
+
+    function renderList() {
+      const box = $("list");
+      if (!projects.length) {
+        box.innerHTML = "<p>No projects yet.</p>";
+        return;
+      }
+      box.innerHTML = projects.map((p, idx) => `
+        <div class="item">
+          <div>
+            <strong>${p.title}</strong>
+            <div style="font-size:0.8rem;color:#94a3b8;">${p.badge || "Project"}</div>
+          </div>
+          <button class="del" onclick="removeProject(${idx})">Delete</button>
+        </div>
+      `).join("");
+    }
+
+    async function loadProjects() {
+      const token = $("token").value.trim();
+      if (!token) return setStatus("আগে GitHub Token দিন।", true);
+      setStatus("Loading from GitHub...");
+      const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE_PATH}?ref=${BRANCH}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }
+      });
+      if (res.status === 404) {
+        currentSha = null;
+        projects = [];
+        renderList();
+        return setStatus("projects.json এখনো নেই—প্রথম প্রজেক্ট Publish করলেই তৈরি হয়ে যাবে।");
+      }
+      if (!res.ok) return setStatus("Load ব্যর্থ হয়েছে। Token permission চেক করুন।", true);
+      const data = await res.json();
+      currentSha = data.sha;
+      const parsed = JSON.parse(base64ToUtf8(data.content));
+      projects = Array.isArray(parsed) ? parsed : (parsed.projects || []);
+      renderList();
+      setStatus("Loaded successfully.");
+    }
+
+    async function pushToGitHub(commitMsg) {
+      const token = $("token").value.trim();
+      if (!token) return setStatus("আগে GitHub Token দিন।", true);
+      const payload = {
+        message: commitMsg,
+        content: utf8ToBase64(JSON.stringify({ projects }, null, 2)),
+        branch: BRANCH
+      };
+      if (currentSha) payload.sha = currentSha;
+
+      const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE_PATH}`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return setStatus(`Publish failed: ${err.message || res.status}`, true);
+      }
+      const data = await res.json();
+      currentSha = data.content.sha;
+      renderList();
+      setStatus("Published! Vercel অটোমেটিক ১৫–৩০ সেকেন্ডের মধ্যে আপডেট হবে।");
+    }
+
+    $("loadBtn").onclick = loadProjects;
+
+    $("publishBtn").onclick = async () => {
+      const title = $("title").value.trim();
+      if (!title) return setStatus("Project Title লিখুন।", true);
+      if (currentSha === null && projects.length === 0) await loadProjects().catch(() => {});
+      projects.unshift({
+        title,
+        badge: $("badge").value.trim() || "Project",
+        liveUrl: $("liveUrl").value.trim(),
+        repoUrl: $("repoUrl").value.trim(),
+        description: $("description").value.trim()
+      });
+      await pushToGitHub(`Add project: ${title}`);
+      ["title", "badge", "liveUrl", "repoUrl", "description"].forEach((id) => ($(id).value = ""));
+    };
+
+    window.removeProject = async (idx) => {
+      const removed = projects.splice(idx, 1)[0];
+      await pushToGitHub(`Remove project: ${removed.title}`);
+    };
+  </script>
+</body>
+</html>
